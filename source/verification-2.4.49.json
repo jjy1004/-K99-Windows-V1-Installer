@@ -1,0 +1,15 @@
+{
+  "zipSHA256": "0a238e46bc8041b7f756db3407d33b1226cb8b87f9e7beb09b2e037f125ed496",
+  "crcVerified": true,
+  "currentSourcesMatch": true,
+  "workspaceLinksIsolated": true,
+  "beforeDeclarationTS6305Reproduced": true,
+  "declarationsEmitted": true,
+  "reactTypecheckPassed": true,
+  "desktopBundleBuilt": true,
+  "desktopRegressionPassed": true,
+  "fieldUiPassed": true,
+  "dependenciesReused": true,
+  "windowsBuildVerified": false,
+  "physicalCameraVerified": false
+}

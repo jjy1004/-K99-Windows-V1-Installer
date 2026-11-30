@@ -145,7 +145,7 @@ jobs:
           node scripts/test-desktop-field-ui.cjs
       - name: 정액권 수납·증빙과 시리얼 인쇄 회귀 검사
         working-directory: build
-        run: node --test lib/k99-local/vouchers.test.cjs lib/k99-local/voucher-recovery.test.cjs lib/k99-local/voucher-documents.test.cjs lib/k99-local/receipt-template.test.cjs artifacts/k99-windows/electron/receipt-serial-diagnostics.test.cjs artifacts/k99-windows/electron/receipt-serial-lifecycle.test.cjs artifacts/k99-windows/electron/receipt-image-share.test.cjs
+        run: node --test lib/k99-local/vouchers.test.cjs lib/k99-local/voucher-recovery.test.cjs lib/k99-local/voucher-documents.test.cjs lib/k99-local/receipt-template.test.cjs artifacts/k99-windows/electron/receipt-serial-diagnostics.test.cjs artifacts/k99-windows/electron/receipt-serial-lifecycle.test.cjs artifacts/k99-windows/electron/receipt-image-share.test.cjs artifacts/k99-windows/electron/kakao-path-settings.test.cjs artifacts/k99-windows/electron/messenger-compose.test.cjs
       - name: Verify diary voice storage, corrections and secure desktop bridge
         working-directory: build
         run: node --test lib/k99-local/voice-learning.test.cjs lib/k99-local/laundry-diaries.test.cjs artifacts/k99-windows/electron/diary-voice-client.test.cjs
