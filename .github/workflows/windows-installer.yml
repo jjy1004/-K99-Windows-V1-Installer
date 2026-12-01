@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: write
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
@@ -178,6 +178,11 @@ jobs:
         id: installer_hash
         working-directory: build
         run: node scripts/verify-windows-installer.cjs
+      - name: 구버전 실제 업데이트·설치·자동 창 재실행 검증
+        id: real_upgrade
+        working-directory: build
+        timeout-minutes: 55
+        run: node scripts/verify-windows-upgrade.cjs
       - name: Verify automatic update metadata and prepare release evidence
         id: requested_installer
         working-directory: build
@@ -190,6 +195,8 @@ jobs:
           $canonical = Join-Path $folder "K99-Smart-Laundry-V2-Setup.exe"
           $requested = Join-Path $folder "K99-Smart-Laundry-V2-Setup.2.exe"
           $verified = Get-Content (Join-Path $folder "build-manifest.json") -Raw | ConvertFrom-Json
+          $transitions = Get-Content (Join-Path $folder "windows-upgrade-result.json") -Raw | ConvertFrom-Json
+          if (!$transitions.passed -or $transitions.verifiedLegacyVersions.Count -ne 21) { throw "구버전 실제 설치·재실행 검증이 부족하여 릴리스를 중단합니다." }
           Copy-Item -LiteralPath $canonical -Destination $requested -Force
           $hash = (Get-FileHash -LiteralPath $requested -Algorithm SHA256).Hash.ToLowerInvariant()
           $bytes = (Get-Item -LiteralPath $requested).Length
@@ -206,14 +213,17 @@ jobs:
             run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
             platform = "win32"
             architecture = "x64"
-            windowsInstallationVerified = $false
+            windowsInstallationVerified = $true
+            legacyUpgradeVersions = $transitions.verifiedLegacyVersions
+            releaseTransportFixture = $true
             physicalCameraVerified = $false
           } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder "installer-release.json") -Encoding utf8
           "## K99 Windows $version" >> $env:GITHUB_STEP_SUMMARY
           "- 파일: K99-Smart-Laundry-V2-Setup.2.exe" >> $env:GITHUB_STEP_SUMMARY
           "- 크기: $bytes 바이트" >> $env:GITHUB_STEP_SUMMARY
           "- SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
-          "- 실제 Windows 설치 및 Iriun 휴대폰 실물 검증은 별도입니다." >> $env:GITHUB_STEP_SUMMARY
+          "- 폐기 가능한 Windows VM에서 구버전 21종의 실제 버튼·설치·창 재실행을 검증했습니다. 릴리스 전송만 로컬 검증 파일로 대체했습니다." >> $env:GITHUB_STEP_SUMMARY
+          "- 실제 매장 PC·Iriun·프린터 실물 검증은 별도입니다." >> $env:GITHUB_STEP_SUMMARY
       - name: Publish verified canonical installer to latest GitHub release
         id: public_release
         shell: pwsh
@@ -235,10 +245,10 @@ jobs:
           # Prerelease tags such as -build.N are ignored by stable updaters.
           # Never replace an existing version: raise package.json for each release.
           $tag = "v$version"
-          $notes = "Windows x64 verified package. Source: $env:GITHUB_SHA. Actual store-PC installation, camera and printer validation remain separate."
+          $notes = "Windows x64 설치본. 폐기 가능한 Windows VM에서 2.4.37~2.4.57의 실제 버튼 업데이트와 새 종료 제어기의 재설치를 검증했습니다. 릴리스 전송만 검증 파일로 대체했습니다. 매장 PC·카메라·프린터 실물 검증은 별도입니다. 빌드 원본: $env:GITHUB_SHA."
           gh release create $tag --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "K99 Laundry V2 $version" --notes "$notes" --draft
           if ($LASTEXITCODE -ne 0) { throw "GitHub draft release creation failed." }
-          gh release upload $tag "$exe" "$exe.sha256" "$folder/installer-release.json" "$folder/build-manifest.json" "$folder/electron-abi-result.json" "$folder/latest.yml" "$exe.blockmap" --repo "$env:GITHUB_REPOSITORY"
+          gh release upload $tag "$exe" "$exe.sha256" "$folder/installer-release.json" "$folder/build-manifest.json" "$folder/electron-abi-result.json" "$folder/windows-upgrade-result.json" "$folder/latest.yml" "$exe.blockmap" --repo "$env:GITHUB_REPOSITORY"
           if ($LASTEXITCODE -ne 0) { throw "Release upload failed; draft remains unpublished and latest is unchanged." }
           # The tag lookup endpoint exposes published releases, not this draft.
           $drafts = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
@@ -261,6 +271,7 @@ jobs:
           "- 최신 설치 파일: $url" >> $env:GITHUB_STEP_SUMMARY
           "- SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
       - name: Upload verified EXE and evidence
+        if: always()
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -275,6 +286,8 @@ jobs:
             build/generated-artifacts/windows-installer/*.blockmap
             build/generated-artifacts/windows-installer/build-manifest.json
             build/generated-artifacts/windows-installer/electron-abi-result.json
+            build/generated-artifacts/windows-installer/windows-upgrade-result.json
+            build/generated-artifacts/windows-installer/upgrade-logs/*.log
       - name: Explain failed stage and repair target
         if: failure()
         shell: pwsh

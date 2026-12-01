@@ -1,13 +1,13 @@
 {
-  "version": "2.4.57",
+  "version": "2.4.58",
   "source": {
     "name": "K99-Windows-V1-0.3.0-Windows-Build-Kit.zip",
-    "bytes": 22994561,
-    "sha256": "05d4b0e2ac616f650496e1ceaf03d85f6f1f179db321ae77d33ea805b1b42b20"
+    "bytes": 23017186,
+    "sha256": "ae81627460343c08ea005a74b637a4eabc1ffd81721fd38a93531b32a9da753a"
   },
   "installer": "K99-Smart-Laundry-V2-Setup.exe",
   "windowsBuildVerified": false,
   "physicalCameraVerified": false,
-  "workflowSHA256": "db39aa1151df648242564f589c83ddd131594312925664a2cbba260a6987010c",
+  "workflowSHA256": "0cf7ac79a63cd3c6cd01e641a1d17c913d30a0382c92ce066d8dd29a67b5c47d",
   "mediaSHA256": "31d5bd24d20bcfd44c627df3f360d0a84dcfdd36737f351de42d397e493184d4"
 }
