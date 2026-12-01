@@ -287,7 +287,7 @@ jobs:
             build/generated-artifacts/windows-installer/build-manifest.json
             build/generated-artifacts/windows-installer/electron-abi-result.json
             build/generated-artifacts/windows-installer/windows-upgrade-result.json
-            build/generated-artifacts/windows-installer/upgrade-logs/*.log
+            build/generated-artifacts/windows-installer/upgrade-logs/*
       - name: Explain failed stage and repair target
         if: failure()
         shell: pwsh
