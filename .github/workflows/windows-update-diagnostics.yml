@@ -13,7 +13,7 @@ jobs:
   update-script:
     if: ${{ inputs.usage_approved }}
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -32,3 +32,12 @@ jobs:
           python -c "import zipfile; z=zipfile.ZipFile('$zip'); [z.extract('artifacts/k99-windows/electron/'+n,'update-test') for n in ['manual-update.cjs','manual-update.test.cjs']]"
       - name: Windows 실제 PowerShell 실행과 안전 종료 거절 검사
         run: node --test update-test/artifacts/k99-windows/electron/manual-update.test.cjs
+      - name: 기존 바이너리의 실행 경로 비교 자료 수집
+        run: node diagnostics/diagnose-windows-update-process.cjs
+      - name: 진단 자료만 보존하며 설치 검증 성공으로 판정하지 않음
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: K99-update-process-diagnostics
+          path: generated-artifacts/update-process-diagnostics/
+          retention-days: 7
