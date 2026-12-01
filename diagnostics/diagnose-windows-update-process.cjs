@@ -31,7 +31,13 @@ async function runHost(executable,host){
   const directory=path.join(root,host);fs.mkdirSync(directory,{recursive:true});
   const log=fs.openSync(path.join(directory,'parent.log'),'a');
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
-  const child=spawn(executable,[worker,host,directory,modulePath],{stdio:['ignore',log,log],env});
+  let args=[worker,host,directory,modulePath];
+  if(host==='electron'){
+    const entry=path.join(directory,'entry.cjs');
+    fs.writeFileSync(entry,`require(${JSON.stringify(worker)}).runElectron(${JSON.stringify({root:directory,modulePath})}).catch(error=>{console.error(error.stack);process.exit(1)});`);
+    args=[entry,'--disable-gpu'];
+  }
+  const child=spawn(executable,args,{stdio:['ignore',log,log],env});
   fs.closeSync(log);
   let ended=false,code=null;child.on('exit',c=>{code=c;ended=true;});
   child.on('error',error=>{ended=true;report.hosts.push({host,error:error.message});});
@@ -40,7 +46,14 @@ async function runHost(executable,host){
   if(!ended){child.kill();throw Error(host+' 부모 진단 시간 초과');}
   const resultFile=path.join(directory,'result.json');
   if(!fs.existsSync(resultFile))throw Error(host+' 결과 없음: '+fs.readFileSync(path.join(directory,'parent.log'),'utf8'));
-  report.hosts.push({...JSON.parse(fs.readFileSync(resultFile,'utf8')),parentExitCode:code});
+  const result={...JSON.parse(fs.readFileSync(resultFile,'utf8')),parentExitCode:code};
+  await collectSurvival(result,directory);report.hosts.push(result);
+}
+async function collectSurvival(result,directory){
+  const file=path.join(directory,'exit-probe-finished.json'),end=Date.now()+10000;
+  while(!fs.existsSync(file)&&Date.now()<end)await sleep(100);
+  if(result.survival)result.survival.finishedAfterParentExit=fs.existsSync(file);
+  if(fs.existsSync(file))result.survival.completed=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
 }
 async function rpc(url){
   const socket=new WebSocket(url),pending=new Map();let sequence=0;
@@ -88,11 +101,18 @@ async function runExistingK99(){
         if(!ready)await new Promise(resolve=>setTimeout(resolve,250));
       }
       if(!ready)throw Error('기존 앱의 실제 업데이트 버튼 준비를 확인하지 못했습니다.');
-      return require(${JSON.stringify(worker)}).runMatrix(${JSON.stringify({root:directory,modulePath,host:'k99-v57'})});
+      const probe=require(${JSON.stringify(worker)});
+      const result=await probe.runMatrix(${JSON.stringify({root:directory,modulePath,host:'k99-v57'})});
+      result.survival=await probe.startExitProbe(${JSON.stringify(directory)});return result;
     })()`;
     const result=await connection.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
     if(result.exceptionDetails)throw Error(JSON.stringify(result.exceptionDetails));
-    report.hosts.push(result.result.value);
+    const observed=result.result.value;
+    await connection.send('Runtime.evaluate',{expression:`setTimeout(()=>process.getBuiltinModule('node:module').createRequire(${JSON.stringify(path.join(runtime,'resources/app.asar/package.json'))})('electron').app.quit(),1000);true`,returnByValue:true});
+    const socket=connection.socket;socket.close();connection=null;
+    const endExit=Date.now()+30000;while(child.exitCode===null&&Date.now()<endExit)await sleep(100);
+    observed.parentExitCode=child.exitCode;observed.normalParentExit=child.exitCode===0;
+    await collectSurvival(observed,directory);report.hosts.push(observed);
     report.existingApplication={version:'2.4.57',installerSHA256:manifest.sha256,installerExecuted:false,
       asarSHA256:hash(path.join(runtime,'resources/app.asar')),sourceFilesModified:false};
   }finally{
@@ -101,9 +121,13 @@ async function runExistingK99(){
     if(child.exitCode===null){child.kill();await sleep(300);}
   }
 }
+async function attempt(host,run){
+  try{await run();}catch(error){(report.hostErrors||=[]).push({host,error:error.stack});process.exitCode=1;console.error(host,error.stack);}
+}
 (async()=>{
   try{
-    await runHost(process.execPath,'node');
+    await attempt('node',()=>runHost(process.execPath,'node'));
+    await attempt('electron',async()=>{
     const electronVersion='40.10.6',filename=`electron-v${electronVersion}-win32-x64.zip`;
     const base=`https://github.com/electron/electron/releases/download/v${electronVersion}/`;
     const r=await fetch(base+'SHASUMS256.txt',{signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error('Electron 체크섬 조회 실패');
@@ -113,7 +137,8 @@ async function runExistingK99(){
     if(hash(archive)!==line.trim().split(/\s+/)[0])throw Error('Electron 체크섬 불일치');
     const runtime=path.join(root,'electron-runtime');extract(['x',archive,'-o'+runtime,'-y']);
     await runHost(path.join(runtime,'electron.exe'),'electron');
-    await runExistingK99();
+    });
+    await attempt('k99-v57',runExistingK99);
   }catch(error){report.error=error.stack;process.exitCode=1;}
   finally{
     report.windowsEvents=ps(`$ErrorActionPreference='SilentlyContinue';$start=(Get-Date).AddMinutes(-15);@(
@@ -125,6 +150,6 @@ async function runExistingK99(){
     }
     fs.writeFileSync(path.join(output,'summary.json'),JSON.stringify(report,null,2));
     console.log(JSON.stringify({diagnosticOnly:true,hosts:report.hosts.map(host=>({host:host.host,
-      cases:host.cases.map(c=>({name:c.name,ready:c.ready,exitCode:c.exitCode,timedOut:c.timedOut,outputBytes:c.outputBytes}))})),error:report.error},null,2));
+      cases:host.cases.map(c=>({name:c.name,ready:c.ready,exitCode:c.exitCode,timedOut:c.timedOut,outputBytes:c.outputBytes})),survival:host.survival})),error:report.error,hostErrors:report.hostErrors},null,2));
   }
 })();

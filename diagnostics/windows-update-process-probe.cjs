@@ -78,18 +78,50 @@ async function runMatrix({root,modulePath,host}){
   }
   return result;
 }
-module.exports={runMatrix};
+async function startExitProbe(root){
+  guard(root);
+  const ready=path.join(root,'exit-probe-ready.json'),finished=path.join(root,'exit-probe-finished.json');
+  const script=`$ErrorActionPreference='Stop'
+$old=Get-Process -Id ${process.pid};$null=$old.Handle
+@{phase='ready';parent=${process.pid};helper=$PID}|ConvertTo-Json|Set-Content -LiteralPath '${ready.replace(/'/g,"''")}' -Encoding UTF8
+if(!$old.WaitForExit(60000)){exit 2}
+@{phase='parent-exited';parent=${process.pid};helper=$PID}|ConvertTo-Json|Set-Content -LiteralPath '${finished.replace(/'/g,"''")}' -Encoding UTF8
+`;
+  const fd=fs.openSync(path.join(root,'exit-probe.log'),'a');
+  const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
+    {detached:false,windowsHide:true,stdio:['ignore',fd,fd]});
+  let closed=false,error;
+  const close=()=>{if(!closed){closed=true;fs.closeSync(fd);}};
+  child.on('error',e=>{error=e;close();});
+  child.once('spawn',()=>{close();child.unref();});
+  const end=Date.now()+10000;
+  while(!fs.existsSync(ready)&&!error&&Date.now()<end)await sleep(50);
+  if(error||!fs.existsSync(ready)){child.kill();throw error||Error('부모 종료 이후 생존 진단 준비 실패');}
+  return {detached:false,helperPid:child.pid,prepared:true,finishedFile:finished,installerExecuted:false};
+}
+async function runElectron({root,modulePath}){
+  guard(root);
+  const {app,BrowserWindow}=require('electron');
+  app.disableHardwareAcceleration();app.setPath('userData',path.join(root,'isolated-profile'));
+  await app.whenReady();
+  const window=new BrowserWindow({show:false,webPreferences:{sandbox:true}});
+  await window.loadURL('data:text/html;charset=utf-8,diagnostic-only');
+  const result=await runMatrix({root,modulePath,host:'electron'});
+  result.survival=await startExitProbe(root);
+  fs.writeFileSync(path.join(root,'result.json'),JSON.stringify(result,null,2));
+  window.destroy();app.exit(0);
+}
+module.exports={runMatrix,startExitProbe,runElectron};
 if(require.main===module){
   const [host,root,modulePath]=process.argv.slice(2);guard(root);
   (async()=>{
     if(host==='electron'){
-      const {app,BrowserWindow}=require('electron');
-      app.setPath('userData',path.join(root,'isolated-profile'));
-      await app.whenReady();
-      const window=new BrowserWindow({show:false,webPreferences:{sandbox:true}});
-      await window.loadURL('data:text/html;charset=utf-8,diagnostic-only');
-      await runMatrix({root,modulePath,host});
-      window.destroy();app.exit(0);
-    }else await runMatrix({root,modulePath,host});
+      await runElectron({root,modulePath});
+    }else{
+      const result=await runMatrix({root,modulePath,host});
+      result.survival=await startExitProbe(root);
+      fs.writeFileSync(path.join(root,'result.json'),JSON.stringify(result,null,2));
+      process.exit(0);
+    }
   })().catch(error=>{console.error(error.stack);process.exitCode=1;});
 }
